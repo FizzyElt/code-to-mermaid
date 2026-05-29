@@ -4,7 +4,7 @@
         // File Layout
         "rootDir": ".",
         // "outDir": "./dist",
-        "paths": { "*": ["./src/*"] },
+        "paths": { "*": ["./src/*"], "code-to-mermaid/*": ["./src/*"] },
 
         // Environment Settings
         // See also https://aka.ms/tsconfig/module
@@ -42,5 +42,5 @@
         "moduleDetection": "force",
         "skipLibCheck": true
     },
-    "include": ["./src/**/*.ts"]
+    "include": ["./src/**/*.ts", "examples/examples.ts"]
 }

@@ -1,10 +1,10 @@
 import type { Node, Subgraph, Connection, Flowchart } from "type";
 
-function makeNode(id: string, name?: string): Node {
+function makeNode(id: string, options?: { name?: string }): Node {
     return {
         kind: "node",
         id,
-        name: name || id,
+        name: options?.name || id,
     };
 }
 
@@ -16,65 +16,51 @@ function connect(s: Node | Subgraph, t: Node | Subgraph): Connection {
     };
 }
 
-function subgraph(items: Array<Subgraph | Connection>, id: string): Subgraph {
+function subgraph(
+    id: string,
+    options: { name?: string; items: Array<Subgraph | Connection>; direction?: "LR" | "TB" },
+): Subgraph {
     return {
         kind: "subgraph",
         id,
-        name: "",
-        direction: "LR",
-        content: items,
+        name: options.name || id,
+        direction: options.direction || "LR",
+        items: options.items,
     };
 }
 
-const node = makeNode("A", "hello");
-
-const node2 = makeNode("B", "hello B");
-
-const node3 = makeNode("C", "hello C");
-
-const node4 = makeNode("D", "hello D");
-
-const node5 = makeNode("E", "hello E");
-const node6 = makeNode("F", "hello F");
-const node7 = makeNode("G", "hello G");
-
-const subG = subgraph([connect(node2, node3), connect(node4, node5)], "sub");
-const subG2 = subgraph([connect(node6, node7)], "sub2");
-
-const flowchart: Flowchart = {
-    kind: "flowchart",
-    direction: "TB",
-
-    content: [
-        connect(node, node2),
-        subG2,
-        connect(node2, node3),
-        connect(subG, node),
-        connect(node4, subG2),
-    ],
-};
+function flowchart(options: {
+    direction?: "LR" | "TB";
+    items: Array<Connection | Subgraph>;
+}): Flowchart {
+    return {
+        kind: "flowchart",
+        direction: options.direction || "LR",
+        items: options.items,
+    };
+}
 
 function groupAllVariables(root: Array<Subgraph | Connection>) {
     const vMap = new Map<string, Node>();
 
-    function helper(root: Array<Subgraph | Connection>) {
+    function helper(root: Array<Subgraph | Connection | Node>) {
         for (const def of root) {
             if (def.kind === "connection") {
                 if (def.source.kind === "subgraph") {
-                    helper(def.source.content);
+                    helper(def.source.items);
                 } else {
                     vMap.set(def.source.id, def.source);
                 }
 
                 if (def.target.kind === "subgraph") {
-                    helper(def.target.content);
+                    helper(def.target.items);
                 } else {
                     vMap.set(def.target.id, def.target);
                 }
-            }
-
-            if (def.kind === "subgraph") {
-                helper(def.content);
+            } else if (def.kind === "subgraph") {
+                helper(def.items);
+            } else {
+                vMap.set(def.id, def);
             }
         }
     }
@@ -82,6 +68,10 @@ function groupAllVariables(root: Array<Subgraph | Connection>) {
     helper(root);
 
     return vMap;
+}
+
+function resolveNode(node: Node, padding = "") {
+    return [`${padding}${node.id}`];
 }
 
 function resolveConnection(connection: Connection, defined: Set<string>, padding = ""): string[] {
@@ -108,14 +98,14 @@ function resolveSubGraph(subgraph: Subgraph, defined: Set<string>, padding = "")
         `${padding}direction ${subgraph.direction}`,
         "",
         // oxlint-disable-next-line no-use-before-define
-        ...resolveGraph(subgraph.content, defined, padding),
+        ...resolveGraph(subgraph.items, defined, padding),
         "end",
         "",
     ].map((line) => padding + line);
 }
 
 function resolveGraph(
-    items: (Connection | Subgraph)[],
+    items: (Connection | Subgraph | Node)[],
     defined: Set<string>,
     padding = "",
 ): string[] {
@@ -126,23 +116,24 @@ function resolveGraph(
             continue;
         }
 
-        const lines =
-            item.kind === "connection"
-                ? resolveConnection(item, defined, padding)
-                : resolveSubGraph(item, defined, padding);
-
-        sections.push(...lines);
+        if (item.kind === "connection") {
+            sections.push(...resolveConnection(item, defined, padding));
+        } else if (item.kind === "subgraph") {
+            sections.push(...resolveSubGraph(item, defined, padding));
+        } else {
+            sections.push(...resolveNode(item, padding));
+        }
     }
 
     return sections;
 }
 
 function resultFlowChart(chart: Flowchart) {
-    const vMap = groupAllVariables(chart.content);
+    const vMap = groupAllVariables(chart.items);
 
     const variables = [...vMap.values()].map(({ id, name }) => `    ${id}[${name}]`).join("\n");
 
-    const graph = resolveGraph(chart.content, new Set(), "    ").join("\n");
+    const graph = resolveGraph(chart.items, new Set(), "    ").join("\n");
     return [`flowchart ${chart.direction}`, variables, "", graph].join("\n");
 }
 
@@ -150,6 +141,4 @@ function wrapMermaidBlock(content: string) {
     return `\`\`\`mermaid\n${content}\n\`\`\``;
 }
 
-console.log(wrapMermaidBlock(resultFlowChart(flowchart)));
-
-export {};
+export { resultFlowChart, wrapMermaidBlock, flowchart, makeNode, connect, subgraph };
